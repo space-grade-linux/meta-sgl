@@ -38,8 +38,9 @@ in via `includes`:
   default for SGL), `wrynose` (the newer Yocto LTS), and `master`
   (development/rolling).
 - **Machine** (`kas/machine/`) — supported QEMU targets are `qemuriscv64`,
-  `qemuarm64`, and `qemux86-64`; hardware targets include `beaglev-fire` and
-  others.
+  `qemuarm64`, and `qemux86-64`; hardware targets include `beaglev-fire`, the
+  Frontgrade Gaisler LEON (`leon-gr740`, `leon-gr765`) and NOEL-V
+  (`noelv-gr765`) machines, and others.
 - **Space ROS** (`kas/spaceros/`) — optional layers adding Space ROS on Jazzy.
   Releases `jazzy-2025.10` and `jazzy-2026.04` are available.
 
@@ -51,6 +52,8 @@ Some examples of ready-made top-level configurations:
 | `kas/sgl-scarthgap-qemux86-64.yml` | Base SGL image, scarthgap, x86-64 QEMU |
 | `kas/sgl-scarthgap-qemuarm64.yml` | Base SGL image, scarthgap, ARM64 QEMU |
 | `kas/sgl-scarthgap-beaglev-fire.yml` | Base SGL image for the BeagleV-Fire board |
+| `kas/sgl-wrynose-leon-gr740.yml` | Base SGL image, wrynose, LEON4 GR740 (see [Building LEON](building-leon.md)) |
+| `kas/sgl-wrynose-noelv-gr765.yml` | Base SGL image, wrynose, NOEL-V GR765 (see [Building NOEL-V](building-noel.md)) |
 | `kas/sgl-scarthgap-spaceros-jazzy-2026.04-qemux86-64.yml` | Space ROS (full `world`), x86-64 QEMU |
 | `kas/sgl-scarthgap-spaceros-jazzy-2026.04-core-qemux86-64.yml` | Space ROS (`core` package group), x86-64 QEMU |
 

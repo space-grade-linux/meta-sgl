@@ -25,6 +25,8 @@ export default defineConfig({
         items: [
           { text: 'Building', link: '/building' },
           { text: 'Building PIC64-HPSC QEMU', link: '/building-pic64hpsc' },
+          { text: 'Building LEON', link: '/building-leon' },
+          { text: 'Building NOEL-V', link: '/building-noel' },
           { text: 'Contribute', link: '/contribute' },
 
         ]

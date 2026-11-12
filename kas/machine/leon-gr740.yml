@@ -1,0 +1,12 @@
+header:
+  version: 14
+
+machine: "leon-gr740"
+
+repos:
+  meta-gaisler:
+    url: "https://github.com/gaisler-com/meta-gaisler.git"
+    path: "layers/meta-gaisler"
+    layers:
+      meta-gaisler-core:
+      meta-leon:
