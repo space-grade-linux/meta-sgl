@@ -1,0 +1,18 @@
+name: NOEL-V/GR765 SGL Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-sgl.yml
+    with:
+      kas_config: sgl-wrynose-noelv-gr765.yml
+      hardware_arch: noelv-gr765
+      runner_arch: x64
+      build_profile: sgl

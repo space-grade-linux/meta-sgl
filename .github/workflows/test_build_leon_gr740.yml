@@ -1,0 +1,18 @@
+name: LEON/GR740 SGL Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-sgl.yml
+    with:
+      kas_config: sgl-wrynose-leon-gr740.yml
+      hardware_arch: leon-gr740
+      runner_arch: x64
+      build_profile: sgl

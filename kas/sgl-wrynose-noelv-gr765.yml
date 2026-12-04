@@ -1,0 +1,38 @@
+header:
+  version: 18
+  includes:
+    - kas/yocto/wrynose.yml
+    - kas/machine/noelv-gr765.yml
+    - kas/common.yml
+    - kas/sgl/sgl.yml
+
+# The BSP comes from the meta-gaisler release. Drop the wrynose branch that
+# kas/yocto/wrynose.yml gives every repo, as kas takes a tag or a branch.
+repos:
+  meta-gaisler:
+    branch: null
+    tag: "gaisler-yocto-6.0-1.0"
+    commit: "82078c5f9db70ed54d708752dae177d48da48f0c"
+
+# OpenSBI carries the kernel as its payload (fw_payload). Nothing in the
+# image depends on it, so build it as a target of its own.
+target:
+  - core-image-minimal
+  - opensbi
+
+local_conf_header:
+  noel: |
+    # Bundle the image into the kernel as its initramfs. systemd-initramfs
+    # gives it the /init the kernel starts.
+    INITRAMFS_IMAGE = "core-image-minimal"
+    INITRAMFS_IMAGE_BUNDLE = "1"
+    INITRAMFS_IMAGE_NAME = "core-image-minimal-${MACHINE}.rootfs"
+    IMAGE_FSTYPES:append = " cpio.gz"
+    IMAGE_INSTALL:append = " systemd-initramfs"
+    # The kernel opens /dev/console for /init before anything mounts
+    # devtmpfs, so give the image a static /dev from the device table.
+    USE_DEVFS:pn-core-image-minimal = "0"
+
+    # The kernel modules, among them the GRLIB drivers, and the GRLIB
+    # userspace tools
+    IMAGE_INSTALL:append = " kernel-modules grlib-user"
