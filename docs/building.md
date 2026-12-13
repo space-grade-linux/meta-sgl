@@ -4,8 +4,10 @@ Here are simple instructions for getting started building Space Grade Linux with
 [kas](https://kas.readthedocs.io/en/latest/), the build tool used to drive the
 Yocto/OpenEmbedded builds in this repository.
 
-## Installing kas
+For building on an Apple Silicon Mac using an ARM64 Linux virtual machine,
+see [Building on Apple Silicon](building-apple-silicon.md).
 
+## Installing kas
 To create a Python virtual environment to install kas run these commands:
 
 ```bash
