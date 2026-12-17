@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "targets": [
+    {
+      "id": "qemux86-64-sgl",
+      "kas_config": "sgl-scarthgap-qemux86-64.yml",
+      "machine": "qemux86-64",
+      "profile": "sgl",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-qemux86-64.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "bzImage",
+        "core-image-minimal-qemux86-64.rootfs.ext4",
+        "core-image-minimal-qemux86-64.rootfs.tar.bz2",
+        "core-image-minimal-qemux86-64.rootfs.manifest",
+        "core-image-minimal-qemux86-64.rootfs.qemuboot.conf"
+      ]
+    },
+    {
+      "id": "qemux86-64-spaceros",
+      "kas_config": "sgl-scarthgap-spaceros-jazzy-2026.07-core-qemux86-64.yml",
+      "machine": "qemux86-64",
+      "profile": "spaceros",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-qemux86-64.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "bzImage",
+        "core-image-minimal-qemux86-64.rootfs.ext4",
+        "core-image-minimal-qemux86-64.rootfs.tar.bz2",
+        "core-image-minimal-qemux86-64.rootfs.manifest",
+        "core-image-minimal-qemux86-64.rootfs.qemuboot.conf"
+      ]
+    },
+    {
+      "id": "qemuarm64-sgl",
+      "kas_config": "sgl-scarthgap-qemuarm64.yml",
+      "machine": "qemuarm64",
+      "profile": "sgl",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-qemuarm64.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "Image",
+        "core-image-minimal-qemuarm64.rootfs.ext4",
+        "core-image-minimal-qemuarm64.rootfs.tar.bz2",
+        "core-image-minimal-qemuarm64.rootfs.manifest",
+        "core-image-minimal-qemuarm64.rootfs.qemuboot.conf"
+      ]
+    },
+    {
+      "id": "qemuarm64-spaceros",
+      "kas_config": "sgl-scarthgap-spaceros-jazzy-2026.07-core-qemuarm64.yml",
+      "machine": "qemuarm64",
+      "profile": "spaceros",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-qemuarm64.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "Image",
+        "core-image-minimal-qemuarm64.rootfs.ext4",
+        "core-image-minimal-qemuarm64.rootfs.tar.bz2",
+        "core-image-minimal-qemuarm64.rootfs.manifest",
+        "core-image-minimal-qemuarm64.rootfs.qemuboot.conf"
+      ]
+    },
+    {
+      "id": "qemuriscv64-spaceros",
+      "kas_config": "sgl-scarthgap-spaceros-jazzy-2026.07-core-qemuriscv64.yml",
+      "machine": "qemuriscv64",
+      "profile": "spaceros",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-qemuriscv64.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "Image",
+        "core-image-minimal-qemuriscv64.rootfs.ext4",
+        "core-image-minimal-qemuriscv64.rootfs.tar.bz2",
+        "core-image-minimal-qemuriscv64.rootfs.manifest",
+        "core-image-minimal-qemuriscv64.rootfs.qemuboot.conf",
+        "fw_jump.elf"
+      ]
+    },
+    {
+      "id": "beaglev-fire-spaceros",
+      "kas_config": "sgl-scarthgap-spaceros-jazzy-2026.07-core-beaglev-fire.yml",
+      "machine": "beaglev-fire",
+      "profile": "spaceros",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-beaglev-fire.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "core-image-minimal-beaglev-fire.rootfs.wic.gz",
+        "core-image-minimal-beaglev-fire.rootfs.wic.bmap",
+        "core-image-minimal-beaglev-fire.rootfs.manifest"
+      ]
+    },
+    {
+      "id": "pic64hpsc-sgl",
+      "kas_config": "sgl-scarthgap-pic64hpsc.yml",
+      "machine": "pic64hpsc",
+      "profile": "sgl",
+      "yocto": "scarthgap",
+      "sbom_format": "spdx-2.2",
+      "sbom": "core-image-minimal-pic64hpsc.rootfs.spdx.tar.zst",
+      "artifacts": [
+        "Image",
+        "u-boot.bin",
+        "core-image-minimal-pic64hpsc.rootfs.cpio.gz",
+        "core-image-minimal-pic64hpsc.rootfs.manifest"
+      ]
+    },
+    {
+      "id": "leon-gr740-sgl",
+      "kas_config": "sgl-wrynose-leon-gr740.yml",
+      "machine": "leon-gr740",
+      "profile": "sgl",
+      "yocto": "wrynose",
+      "sbom_format": "spdx-3.0",
+      "sbom": "core-image-minimal-leon-gr740.rootfs.spdx.json",
+      "artifacts": [
+        "core-image-minimal-initramfs-leon-gr740.ram",
+        "vmlinux-initramfs-leon-gr740.bin",
+        "core-image-minimal-leon-gr740.rootfs.cpio.gz",
+        "core-image-minimal-leon-gr740.rootfs.tar.zst",
+        "core-image-minimal-leon-gr740.rootfs.manifest"
+      ],
+      "pending_pr": 76
+    },
+    {
+      "id": "leon-gr765-sgl",
+      "kas_config": "sgl-wrynose-leon-gr765.yml",
+      "machine": "leon-gr765",
+      "profile": "sgl",
+      "yocto": "wrynose",
+      "sbom_format": "spdx-3.0",
+      "sbom": "core-image-minimal-leon-gr765.rootfs.spdx.json",
+      "artifacts": [
+        "core-image-minimal-initramfs-leon-gr765.ram",
+        "vmlinux-initramfs-leon-gr765.bin",
+        "core-image-minimal-leon-gr765.rootfs.cpio.gz",
+        "core-image-minimal-leon-gr765.rootfs.tar.zst",
+        "core-image-minimal-leon-gr765.rootfs.manifest"
+      ],
+      "pending_pr": 76
+    },
+    {
+      "id": "noelv-gr765-sgl",
+      "kas_config": "sgl-wrynose-noelv-gr765.yml",
+      "machine": "noelv-gr765",
+      "profile": "sgl",
+      "yocto": "wrynose",
+      "sbom_format": "spdx-3.0",
+      "sbom": "core-image-minimal-noelv-gr765.rootfs.spdx.json",
+      "artifacts": [
+        "fw_payload.elf",
+        "fw_payload.bin",
+        "Image-initramfs-noelv-gr765.bin",
+        "core-image-minimal-noelv-gr765.rootfs.cpio.gz",
+        "core-image-minimal-noelv-gr765.rootfs.tar.zst",
+        "core-image-minimal-noelv-gr765.rootfs.manifest"
+      ],
+      "pending_pr": 76
+    }
+  ]
+}
