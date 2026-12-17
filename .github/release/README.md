@@ -222,6 +222,67 @@ Use a fresh directory when extracting a bundle so that its `SHA256SUMS` does not
 replace the release-level manifest. Package names are target-specific; aliases
 and timestamps are not duplicated by this workflow.
 
+## Provenance attestation (proposal)
+
+On an upstream tag push, a separate `attest` job signs SLSA build provenance
+for every release asset with `actions/attest` v4.2.2 (GitHub's recommended
+action; `attest-build-provenance` v4 wraps it). The subjects are the lines of
+the release-level `SHA256SUMS` that `verify` computed: each bundle and
+`release-manifest.json`, by name and SHA-256. `publish` waits for the
+attestation and refuses to upload any other set. The SBOMs are covered as
+members of the attested bundles: `actions/attest` reads SBOMs only as SPDX 2
+JSON documents or CycloneDX, and this workflow does not convert them.
+
+The `SHA256SUMS` file itself is not a subject, so `gh attestation verify
+SHA256SUMS` finds nothing: verify the assets. `sha256sum -c SHA256SUMS` shows
+that the files match the list, not who wrote it.
+
+The job has only `id-token: write` and `attestations: write`, no checkout and
+no project code. Because it holds the OIDC token, the action is pinned to a
+commit SHA, as GitHub's security guide recommends; a new version is a reviewed
+change of that SHA. The other workflows keep their version tags (proposal).
+
+What it states and what it does not:
+
+- It binds each asset digest to this repository, `release.yml`, the tag, the
+  commit and the run, signed with a short-lived Sigstore certificate. For a
+  public repository that is the public-good instance, so the statement is
+  also published in the Rekor transparency log.
+- It is provenance of the packaging by this run, not of the compilation. The
+  Yocto builds run in the `build` jobs on self-hosted RunsOn runners; the
+  provenance names the GitHub-hosted runner of `attest`. It records no layer
+  revisions, sstate or build host state.
+- GitHub describes artifact attestations alone as SLSA v1.0 Build Level 2.
+  No SLSA level is claimed here.
+- Only GitHub Actions can produce it. The tests cover the job definition and
+  its shell steps, not the action.
+
+Check a downloaded asset:
+
+```sh
+gh attestation verify sgl-v1.2.3-qemux86-64-sgl.tar.zst \
+  --repo space-grade-linux/meta-sgl \
+  --signer-workflow space-grade-linux/meta-sgl/.github/workflows/release.yml \
+  --source-ref refs/tags/v1.2.3
+```
+
+With immutable releases enabled, publishing the draft also creates GitHub's
+release attestation (`gh release verify v1.2.3`,
+`gh release verify-asset v1.2.3 FILE`). The two answer different questions:
+which run produced the asset, and whether it is an asset of that release.
+Kubernetes and CPython (PEP 761) also sign releases with Sigstore identities
+instead of long-lived keys.
+
+- actions/attest: https://github.com/actions/attest
+  (v4.2.2 = commit 1e69f48acb82d1966a394da916b4c1698aa569d6)
+- Pinning actions to a commit SHA:
+  https://docs.github.com/en/actions/reference/security/secure-use
+- Artifact attestations and SLSA levels:
+  https://docs.github.com/en/actions/concepts/security/artifact-attestations
+- SLSA v1.0 levels: https://slsa.dev/spec/v1.0/levels
+- Kubernetes: https://kubernetes.io/docs/tasks/administer-cluster/verify-signed-artifacts/
+- PEP 761: https://peps.python.org/pep-0761/
+
 ## Local checks
 
 Requires Python 3.12+, PyYAML for plan, GNU tar and zstd; the tag check and

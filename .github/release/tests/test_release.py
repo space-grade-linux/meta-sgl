@@ -492,16 +492,17 @@ class WorkflowTests(unittest.TestCase):
         package = next(s for s in self.steps('build') if s.get('name') == 'Package release target')
         self.assertIn('--oe-lib "$KAS_WORK_DIR/layers/openembedded-core/meta/lib"', package['run'])
 
-    def test_only_the_gated_publish_job_can_write(self):
+    def test_only_the_gated_publish_and_attest_jobs_can_write(self):
         self.assertEqual(self.release['permissions'], {'contents': 'read'})
+        writers = {'publish': {'contents': 'write'}, 'attest': {'id-token': 'write', 'attestations': 'write'}}
         for name, job in self.release['jobs'].items():
-            if name == 'publish':
-                self.assertEqual(job['permissions'], {'contents': 'write'})
-                self.assertEqual(job['environment'], 'release')
+            if name in writers:
+                self.assertEqual(job['permissions'], writers[name])
                 for condition in ("github.event_name == 'push'", "github.repository == 'space-grade-linux/meta-sgl'", "github.ref_type == 'tag'"):
                     self.assertIn(condition, job['if'])
             else:
                 self.assertNotIn('permissions', job, name)
+        self.assertEqual(self.release['jobs']['publish']['environment'], 'release')
 
 
 if __name__ == '__main__':
