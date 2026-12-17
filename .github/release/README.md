@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
 # SGL release workflow (prototype)
 
 The release workflow reuses `build-sgl.yml`. Its scope is the seven existing
