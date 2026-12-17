@@ -106,8 +106,8 @@ workflow.
   answer "release not found" when one of its lookups fails (cli/cli#15101).
   It creates an `UNVERIFIED` draft, then lists again: the draft gh created, by
   the `html_url` gh printed, must be the only release for the tag. It compares
-  remote names, byte lengths, SHA-256 digests and states, checks the remote
-  tag again, then renames the draft.
+  remote names, byte lengths, SHA-256 digests and states, checks the release
+  tag again (see Release tag), then renames that draft by its release ID.
   GitHub has no atomic "create if absent" for releases: someone with write
   access can still add or change a release between two of these steps. The
   second list catches a release added before it; later changes are left to
@@ -121,6 +121,62 @@ workflow.
 The manual `workflow_dispatch` performs the same build and verification but
 never publishes. It requires the workflow on the default branch and authorized
 RunsOn capacity. Test locally first; do not dispatch in upstream without approval.
+
+## Release tag (proposal)
+
+On a tag push, `prepare` runs `release.py check-tag`. Any failure, including
+an unreachable GitHub API, stops the run before a build starts.
+
+- Annotated tag with an exact identity. Lightweight tags are refused. The tag
+  object must name this tag and the checked-out commit: no tag of a tag, no
+  tag object pushed under another name. The commit must be on upstream `main`.
+- Valid signature. GitHub must report the tag object
+  (`GET /repos/{owner}/{repo}/git/tags/{sha}`) as `verified`, reason `valid`.
+- Authorized signer. The signature must also verify, with `git verify-tag`,
+  against the signing keys now in the GitHub profile of exactly one release
+  signer: `/users/{login}/gpg_keys` in a scratch GnuPG home and
+  `/users/{login}/ssh_signing_keys` in an SSH allowed-signers file. A valid
+  signature by anyone else is refused, and so is S/MIME, which GitHub
+  verifies against certificate authorities, not account keys. GitHub keeps a
+  signature verified after its key is revoked; this check uses current keys.
+- Pinned tag object. `prepare` outputs the tag object SHA.
+- Checked again at publication. After the `release` environment approval,
+  `publish` repeats the whole check before it creates the draft, and once more
+  before the draft loses its `UNVERIFIED` title: the same tag object and
+  commit, the commit still on `main`, GitHub's verification, and the signers
+  and keys of that moment. A signer removed from `MAINTAINERS.md`, a signing
+  key removed or revoked, or `main` rewritten without the commit while the
+  targets build stops the publication. After a signer or key change, the tag
+  must be signed again by a current signer. An unreachable GitHub API stops
+  it too. The last check runs right before the draft is renamed. Making the
+  verified draft public stays a maintainer's decision; the workflow does not
+  check at that moment, and only the protection of `main` covers it.
+
+Proposal: the release signers are the current maintainers in `MAINTAINERS.md`
+on `main`, the list the committers already keep. A narrower list, such as
+release managers, only changes `signers()`. PR #45 states the meta-sgl rule
+for commits ("a gpg key that matches a key pair stored in their github
+profile"); this applies it to the release tag. SSH keys are accepted because
+GitHub and Zephyr's process accept them; keep OpenPGP only if preferred.
+
+The workflow and `release.py` come from the tagged commit, so this gate does
+not replace repository settings. Administrative prerequisites: a tag ruleset
+limiting who can create, move or delete `v*` tags (PX4 has one), protection of
+`main` and the `release` environment. GitHub immutable releases, if enabled,
+lock the tag and assets once a maintainer publishes the draft.
+
+- PX4: "Tags must be GPG-signed", by maintainers with registered keys:
+  https://github.com/PX4/PX4-Autopilot/blob/main/docs/en/releases/release_process.md
+- Zephyr: annotated `git tag -s`, PGP or SSH, not the GitHub release UI:
+  https://docs.zephyrproject.org/latest/project/release_process.html
+- Linux kernel: "always sign Git tags":
+  https://docs.kernel.org/process/maintainer-pgp-guide.html
+- meta-sgl PR #45:
+  https://github.com/space-grade-linux/meta-sgl/pull/45#issuecomment-4185938408
+- GitHub signature verification:
+  https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification
+- GitHub immutable releases:
+  https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
 
 ## Assets
 
@@ -140,7 +196,8 @@ and timestamps are not duplicated by this workflow.
 
 ## Local checks
 
-Requires Python 3.12+, PyYAML for plan, GNU tar and zstd. The SPDX 3 tests
+Requires Python 3.12+, PyYAML for plan, GNU tar and zstd; the tag check and
+its tests also need git, GnuPG and `ssh-keygen`. The SPDX 3 tests
 need `SGL_OE_LIB` set to an OE-Core `meta/lib` that has `oe/spdx30`, as the
 release test workflow fetches it from the Wrynose revision in
 `kas/yocto/wrynose.yml`; without it they are skipped.
@@ -203,11 +260,13 @@ This produces local files only. Do not call `publish` locally.
 - Runner capacity: per-target packaging limits aggregation of raw deploy
   files; verify/publish still need enough room for every compressed bundle.
   Older CI sizes are not a guaranteed bound. Measure both free space and peak.
-- This workflow uses the upstream RunsOn setup and host dependency choices;
-  actionlint, ShellCheck, GitHub Actions execution, release API behavior and
-  all actual builds require separate validation. The tests mock gh commands.
-  `publish` needs gh 2.48 or later (`gh api --slurp`); the Ubuntu 24.04
-  runner image lists 2.106.0.
+- This workflow uses the upstream RunsOn setup and host dependency choices.
+  actionlint 1.7.12, with ShellCheck 0.11.0, reports nothing for the release,
+  build and test workflows. GitHub Actions execution, the GitHub API answers
+  (tag verification, signing keys, releases), `actions/attest` and all actual
+  builds require a run on GitHub. The tests replace gh; the tag tests use real
+  git, GnuPG and SSH signatures. `publish` needs gh 2.48 or later
+  (`gh api --slurp`); the Ubuntu 24.04 runner image lists 2.106.0.
 - Unpinned upstream layers, kas, actions, and external dependencies prevent a
   guarantee of fully reproducible builds. The project/TSC controls that policy.
 

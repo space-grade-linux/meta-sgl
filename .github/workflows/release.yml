@@ -26,6 +26,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       version: ${{ steps.plan.outputs.version }}
       commit: ${{ steps.plan.outputs.commit }}
+      tag_object: ${{ steps.plan.outputs.tag_object }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,13 +40,13 @@ jobs:
         id: plan
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python .github/release/release.py version "$TAG"
           COMMIT=$(git rev-parse 'HEAD^{commit}')
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            git fetch --no-tags origin main:refs/remotes/origin/main
-            git merge-base --is-ancestor "$COMMIT" origin/main
-            python .github/release/release.py check-tag "$TAG" "$COMMIT"
+            # Annotated, signed by a release signer, exact tag object pinned.
+            python .github/release/release.py check-tag "$GITHUB_REPOSITORY" "$TAG" "$COMMIT" >> "$GITHUB_OUTPUT"
           fi
           MATRIX=$(python .github/release/release.py plan .)
           printf 'matrix=%s\nversion=%s\ncommit=%s\n' "$MATRIX" "$TAG" "$COMMIT" >> "$GITHUB_OUTPUT"
@@ -127,4 +128,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           COMMIT: ${{ needs.prepare.outputs.commit }}
-        run: python .github/release/release.py publish "$GITHUB_REPOSITORY" "$VERSION" "$COMMIT" dist
+          TAG_OBJECT: ${{ needs.prepare.outputs.tag_object }}
+        run: python .github/release/release.py publish "$GITHUB_REPOSITORY" "$VERSION" "$COMMIT" "$TAG_OBJECT" dist

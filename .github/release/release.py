@@ -19,6 +19,9 @@ VERSION = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 BUILD = './.github/workflows/build-sgl.yml'
 LIMIT = 2 * 1024**3
+LOGIN = r'[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}'
+SSH_KEY = re.compile(r'(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com'
+                     r'|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}\Z')
 
 
 class Error(ValueError):
@@ -353,14 +356,21 @@ def assemble(registry, matrix, downloaded, out, tag, build_id):
     (out / 'SHA256SUMS').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(out.iterdir())))
 
 
-def tag_commit(tag, remote='origin'):
+def remote_tag(tag, remote='origin'):
+    """(tag object, commit) of the remote tag, which must be annotated."""
     ref = 'refs/tags/' + version(tag)
     lines = run('git', 'ls-remote', remote, ref, ref + '^{}', capture_output=True, text=True).stdout.splitlines()
     refs = {r: sha for sha, r in (line.split('\t') for line in lines)}
     require(ref in refs, 'remote tag missing')
-    commit = refs.get(ref + '^{}', refs[ref])
-    require(SHA.fullmatch(commit), 'invalid remote tag object')
-    return commit
+    require(ref + '^{}' in refs, 'lightweight tag: a release needs an annotated, signed tag')
+    obj, commit = refs[ref], refs[ref + '^{}']
+    require(SHA.fullmatch(obj) and SHA.fullmatch(commit), 'invalid remote tag object')
+    return obj, commit
+
+
+def api(path):
+    """GET from the GitHub REST API through gh (GH_TOKEN, read-only)."""
+    return load_json(io.StringIO(run('gh', 'api', path, capture_output=True, text=True).stdout))
 
 
 def releases(repo, tag):
@@ -378,15 +388,104 @@ def releases(repo, tag):
     return [row for row in rows if row['tag_name'] == tag]
 
 
+def signers(text):
+    """Proposal: the release signers are the current maintainers of MAINTAINERS.md."""
+    head = '\n## Current maintainers\n'
+    require(head in text, 'MAINTAINERS.md has no "Current maintainers" section')
+    section = text.split(head, 1)[1].split('\n## ', 1)[0]
+    logins = re.findall(rf'^- .*\(\[@({LOGIN})\]\(https://github\.com/\1\)\)', section, re.M)
+    require(logins and len(logins) == len(set(logins)), 'no or duplicate release signers in MAINTAINERS.md')
+    return logins
+
+
+def signing_keys(login):
+    """The public signing keys in the signer's GitHub profile (PR #45)."""
+    require(re.fullmatch(LOGIN, login), 'invalid login')
+    rows = api(f'users/{login}/gpg_keys?per_page=100'), api(f'users/{login}/ssh_signing_keys?per_page=100')
+    require(all(isinstance(r, list) and all(isinstance(k, dict) for k in r) for r in rows), 'unexpected key list')
+    gpg = [k['raw_key'] for k in rows[0] if isinstance(k.get('raw_key'), str) and k.get('revoked') is False]
+    ssh = [k.get('key') for k in rows[1]]
+    require(all(isinstance(key, str) and SSH_KEY.fullmatch(key) for key in ssh), f'unexpected SSH signing key format for {login}')
+    return gpg, ssh
+
+
+def verifies(obj, login, gpg, ssh):
+    """git verify-tag with only this signer's keys: a scratch GnuPG home and an
+    SSH allowed-signers file. GnuPG reports a revoked or expired key as failure."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp, 'gnupg')
+        home.mkdir(mode=0o700)
+        env = {**os.environ, 'GNUPGHOME': str(home)}
+        allowed = Path(tmp, 'allowed_signers')
+        allowed.write_text(''.join(f'{login} namespaces="git" {key}\n' for key in ssh))
+        try:
+            for key in gpg:
+                # A key gpg cannot read just cannot verify; the result decides.
+                run('gpg', '--batch', '--quiet', '--import', input=key, text=True, env=env, check=False, capture_output=True)
+            r = run('git', '-c', 'gpg.program=gpg', '-c', 'gpg.ssh.program=ssh-keygen', '-c', f'gpg.ssh.allowedSignersFile={allowed}',
+                    'verify-tag', '--raw', obj, env=env, check=False, capture_output=True)
+            return r.returncode == 0
+        finally:
+            if gpg:
+                run('gpgconf', '--kill', 'all', env=env, check=False, capture_output=True)
+                run('gpgconf', '--remove-socketdir', env=env, check=False, capture_output=True)
+
+
+def signer(obj, logins):
+    """Authorization, separate from validity: the release signer whose own keys verify the tag."""
+    found = [login for login in logins if verifies(obj, login, *signing_keys(login))]
+    require(found, 'the tag signature does not verify with the keys of any release signer')
+    require(len(found) == 1, f'the tag verifies with the keys of several release signers: {found}')
+    return found[0]
+
+
+def tag_header(obj):
+    raw = run('git', 'cat-file', 'tag', obj, capture_output=True).stdout
+    fields = {}
+    for line in raw.split(b'\n\n', 1)[0].decode().splitlines():
+        key, _, value = line.partition(' ')
+        require(key not in fields, 'duplicate tag header')
+        fields[key] = value
+    return fields
+
+
+def check_tag(repo, tag, commit, remote='origin'):
+    """Release gate: an annotated tag object that names this tag and a commit
+    on main, signed with a key GitHub verifies (validity) and with the GitHub
+    key of a release signer (authorization). Returns the pinned tag object and
+    signer. main, the signers and their keys are those of now: publish runs it
+    again."""
+    obj, peeled = remote_tag(tag, remote)
+    require(peeled == commit, 'tag does not point to built commit')
+    run('git', 'fetch', '-q', '--no-tags', remote, f'+refs/tags/{tag}:refs/sgl-release/tag', f'+refs/heads/main:refs/remotes/{remote}/main')
+    fetched = run('git', 'rev-parse', '--verify', 'refs/sgl-release/tag', capture_output=True, text=True).stdout.strip()
+    require(fetched == obj, 'tag changed while it was being checked')
+    # On main now, not only when prepare ran: main may be rewritten meanwhile.
+    on_main = run('git', 'merge-base', '--is-ancestor', commit, f'refs/remotes/{remote}/main', check=False)
+    require(on_main.returncode == 0, 'the commit is not on main')
+    head = tag_header(obj)
+    require((head.get('object'), head.get('type'), head.get('tag')) == (commit, 'commit', tag), 'the tag object names another tag or object')
+    gh = api(f'repos/{repo}/git/tags/{obj}')
+    target, check = gh.get('object') or {}, gh.get('verification') or {}
+    require((gh.get('sha'), gh.get('tag'), target.get('sha'), target.get('type')) == (obj, tag, commit, 'commit'), 'GitHub reports another tag object')
+    require(check.get('verified') is True and check.get('reason') == 'valid', f'GitHub does not verify the tag signature: {check.get("reason")}')
+    text = run('git', 'show', f'refs/remotes/{remote}/main:MAINTAINERS.md', capture_output=True, text=True).stdout
+    who = signer(obj, signers(text))
+    require(remote_tag(tag, remote) == (obj, commit), 'tag changed while it was being checked')
+    return obj, who
+
+
 def verify_remote(expected, remote_assets):
     remote = {a['name']: (a['size'], a['digest'], a['state']) for a in remote_assets}
     require(len(remote) == len(remote_assets) and remote == expected, 'remote asset names/sizes/digests/states differ')
 
 
-def publish(repo, tag, commit, dist):
+def publish(repo, tag, commit, tag_object, dist):
     require(repo == 'space-grade-linux/meta-sgl', 'publication restricted to upstream')
     require(os.environ.get('GITHUB_EVENT_NAME') == 'push' and os.environ.get('GITHUB_REF') == 'refs/tags/' + version(tag), 'publication requires tag event')
-    require(tag_commit(tag) == commit, 'tag changed before upload')
+    # The whole tag check again, after the release environment approval and
+    # before the draft loses UNVERIFIED: signers and keys may change meanwhile.
+    require(check_tag(repo, tag, commit)[0] == tag_object, 'tag changed before upload')
     dist = Path(dist).resolve()
     files = [regular(p) for p in sorted(dist.iterdir())]
     require(files, 'no assets')
@@ -408,8 +507,10 @@ def publish(repo, tag, commit, dist):
     endpoint = f'repos/{repo}/releases/{release_id}/assets?per_page=100'
     pages = json.loads(run('gh', 'api', '--paginate', '--slurp', endpoint, capture_output=True, text=True).stdout)
     verify_remote(expected, [asset for page in pages for asset in page])
-    require(tag_commit(tag) == commit, 'tag changed during upload')
-    run('gh', 'release', 'edit', tag, '--repo', repo, '--title', tag)
+    require(check_tag(repo, tag, commit)[0] == tag_object, 'tag changed during upload')
+    # The verified draft by its ID: gh finds a draft by tag name, and several
+    # drafts can share one.
+    run('gh', 'api', '-X', 'PATCH', f'repos/{repo}/releases/{release_id}', '-f', f'name={tag}', stdout=subprocess.DEVNULL)
     # Leave the verified release as a draft. Human authorization is required.
 
 
@@ -418,7 +519,7 @@ def main():
     sub = p.add_subparsers(dest='command', required=True)
     q = sub.add_parser('plan'); q.add_argument('root', type=Path)
     q = sub.add_parser('version'); q.add_argument('tag')
-    q = sub.add_parser('check-tag'); q.add_argument('tag'); q.add_argument('commit')
+    q = sub.add_parser('check-tag'); q.add_argument('repo'); q.add_argument('tag'); q.add_argument('commit')
     for cmd in ('bundle', 'assemble'):
         q = sub.add_parser(cmd)
         if cmd == 'bundle':
@@ -427,15 +528,18 @@ def main():
         else:
             q.add_argument('root', type=Path); q.add_argument('downloaded', type=Path)
         q.add_argument('out', type=Path); q.add_argument('tag'); q.add_argument('commit'); q.add_argument('run_id'); q.add_argument('attempt')
-    q = sub.add_parser('publish'); q.add_argument('repo'); q.add_argument('tag'); q.add_argument('commit'); q.add_argument('dist', type=Path)
+    q = sub.add_parser('publish'); q.add_argument('repo'); q.add_argument('tag'); q.add_argument('commit'); q.add_argument('tag_object')
+    q.add_argument('dist', type=Path)
     a = p.parse_args()
     try:
         if a.command == 'version':
             print(version(a.tag))
         elif a.command == 'check-tag':
-            require(tag_commit(a.tag) == a.commit, 'tag does not point to built commit')
+            obj, who = check_tag(a.repo, a.tag, a.commit)
+            print(f'release tag {a.tag} ({obj}) signed by release signer {who}', file=sys.stderr)
+            print(f'tag_object={obj}\nsigner={who}')
         elif a.command == 'publish':
-            publish(a.repo, a.tag, a.commit, a.dist)
+            publish(a.repo, a.tag, a.commit, a.tag_object, a.dist)
         else:
             registry = catalog()
             if a.command == 'plan':
