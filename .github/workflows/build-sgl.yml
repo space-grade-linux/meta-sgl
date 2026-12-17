@@ -175,6 +175,7 @@ jobs:
         if: ${{ inputs.release_id != '' }}
         shell: bash
         env:
+          KAS_CONFIG: ${{ inputs.kas_config }}
           RELEASE_ID: ${{ inputs.release_id }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           RELEASE_COMMIT: ${{ inputs.release_commit }}
@@ -182,9 +183,12 @@ jobs:
           found=$(find "$KAS_WORK_DIR/build" -path "*/deploy/images/$HARDWARE_ARCH" -type d)
           mapfile -t deploy <<< "$found"
           test "${#deploy[@]}" = 1 && test -d "${deploy[0]}" || exit 1
+          # The commit of every layer repository the build used.
+          kas dump --lock "$KAS_WORK_DIR/layers/meta-sgl/kas/$KAS_CONFIG:$KAS_WORK_DIR/layers/meta-sgl/kas/ci/local-checkout.yml" > "$RUNNER_TEMP/kas.lock.yml"
           # SPDX 3 is checked with the model of the OE-Core that made the build.
           python3 "$META_SGL_DIR/.github/release/release.py" bundle \
             --oe-lib "$KAS_WORK_DIR/layers/openembedded-core/meta/lib" \
+            --kas-lock "$RUNNER_TEMP/kas.lock.yml" \
             "$RELEASE_ID" "${deploy[0]}" "$KAS_WORK_DIR/release-bundle" \
             "$RELEASE_VERSION" "$RELEASE_COMMIT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
 

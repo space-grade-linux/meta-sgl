@@ -218,6 +218,14 @@ tar --zstd -xf sgl-v1.2.3-qemux86-64-sgl.tar.zst
 sha256sum -c SHA256SUMS # inner manifest after extraction in a fresh directory
 ```
 
+Each bundle also holds `kas.lock.yml`, which `kas dump --lock` writes after the
+build: the commit of every layer repository kas checked out. meta-sgl itself is
+the release commit. `release.py` checks only its form, one full commit per
+repository; the list is complete because kas writes it in the same job, from
+the configuration it built. Saved next to the KAS configuration as
+`<config>.lock.yml`, it makes kas check out the same commits again. It does not
+pin kas, the host tools or the downloads.
+
 Use a fresh directory when extracting a bundle so that its `SHA256SUMS` does not
 replace the release-level manifest. Package names are target-specific; aliases
 and timestamps are not duplicated by this workflow.
@@ -300,8 +308,10 @@ SGL_OE_LIB=/path/to/openembedded-core/meta/lib \
 Actual deploy validation without running CI (adjust paths and target):
 
 ```sh
+KAS_WORK_DIR=/path/to/kas-work kas dump --lock kas/sgl-scarthgap-qemux86-64.yml > /path/to/kas.lock.yml
 python3 .github/release/release.py bundle \
   --oe-lib /path/to/kas-work/layers/openembedded-core/meta/lib \
+  --kas-lock /path/to/kas.lock.yml \
   qemux86-64-sgl /path/to/deploy /path/to/new/output v0.0.0 "$(git rev-parse HEAD)" 1 1
 ```
 
@@ -356,8 +366,11 @@ This produces local files only. Do not call `publish` locally.
   builds require a run on GitHub. The tests replace gh; the tag tests use real
   git, GnuPG and SSH signatures. `publish` needs gh 2.48 or later
   (`gh api --slurp`); the Ubuntu 24.04 runner image lists 2.106.0.
-- Unpinned upstream layers, kas, actions, and external dependencies prevent a
-  guarantee of fully reproducible builds. The project/TSC controls that policy.
+- Some KAS configurations follow layer branches. Each bundle records the
+  commits a build used (`kas.lock.yml`) but pins nothing for the next build.
+  kas (`pip install kas`), actions and other external dependencies are not
+  pinned either, so builds are not guaranteed to be reproducible. The
+  project/TSC controls that policy.
 
 ## Source references
 

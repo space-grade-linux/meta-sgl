@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -123,6 +124,9 @@ def spdx3_bytes(stem, defect=None):
     return json.dumps(data).encode()
 
 
+LOCK_TEXT = 'header:\n  version: 14\noverrides:\n  repos:\n    openembedded-core:\n      commit: ' + 'c' * 40 + '\n'
+
+
 def deploy(root, t):
     root.mkdir(parents=True)
     for name in t['artifacts']:
@@ -140,10 +144,21 @@ class ReleaseTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.t = REGISTRY['qemux86-64-sgl']
         self.w = REGISTRY['leon-gr740-sgl']
+        self.lock = self.root / 'kas-dump-lock.yml'
+        self.lock.write_text(LOCK_TEXT)
 
     def test_catalog(self):
         self.assertEqual(len(REGISTRY), 10)
         self.assertEqual(sum('pending_pr' in t for t in REGISTRY.values()), 3)
+
+    def test_catalog_reserves_the_bundle_names(self):
+        data = r.read_json(r.CATALOG)
+        for name in ('SHA256SUMS', r.LOCK):
+            bad = json.loads(json.dumps(data))
+            bad['targets'][0]['artifacts'].append(name)
+            path = self.root / 'catalog.json'; path.write_text(json.dumps(bad))
+            with self.subTest(name=name), self.assertRaisesRegex(r.Error, 'reserved'):
+                r.catalog(path)
 
     def test_current_and_preview_matrix(self):
         for preview, expected in [(False, 7), (True, 10)]:
@@ -244,7 +259,7 @@ class ReleaseTests(unittest.TestCase):
             d = deploy(self.root / t['id'], t)
             # Keep stable aliases but not duplicated timestamped files.
             f = d / t['artifacts'][0]; original = f.with_name(f.name + '-timestamp'); f.rename(original); f.symlink_to(original.name)
-            r.bundle(t, d, downloaded / ('release-1-' + t['id']), TAG, BUILD_ID, OE_LIB)
+            r.bundle(t, d, downloaded / ('release-1-' + t['id']), TAG, BUILD_ID, self.lock, OE_LIB)
         out = self.root / 'dist'
         r.assemble(REGISTRY, r.plan(repo, REGISTRY), downloaded, out, TAG, BUILD_ID)
         self.assertEqual(len(list(out.glob('*.tar.zst'))), len(registry))
@@ -255,18 +270,18 @@ class ReleaseTests(unittest.TestCase):
         d = deploy(self.root / 'deploy', self.t)
         (d / self.t['sbom']).write_bytes(spdx2_bytes(self.t['sbom'].removesuffix('.spdx.tar.zst'), missing=True))
         with self.assertRaisesRegex(r.Error, 'image document'):
-            r.bundle(self.t, d, self.root / 'out', TAG, BUILD_ID)
+            r.bundle(self.t, d, self.root / 'out', TAG, BUILD_ID, self.lock)
         self.assertFalse((self.root / 'out').exists())
 
     def test_same_deploy_same_bundle(self):
         # Neither the dates of the copies nor the umask reach the archive.
         d = deploy(self.root / 'deploy', self.t)
-        r.bundle(self.t, d, self.root / 'one', TAG, BUILD_ID)
+        r.bundle(self.t, d, self.root / 'one', TAG, BUILD_ID, self.lock)
         for f in d.iterdir():
             os.utime(f, (1, 1))
         old = os.umask(0o077)
         try:
-            r.bundle(self.t, d, self.root / 'two', TAG, BUILD_ID)
+            r.bundle(self.t, d, self.root / 'two', TAG, BUILD_ID, self.lock)
         finally:
             os.umask(old)
         one, two = (self.root / x / r.bundle_name(TAG, self.t) for x in ('one', 'two'))
@@ -277,20 +292,42 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(names, sorted(names))
         self.assertEqual({m[1:] for m in members}, {(0, 0, '', '', 0o644, 0)})
 
+    def test_bundle_holds_the_kas_lock(self):
+        d = deploy(self.root / 'deploy', self.t)
+        r.bundle(self.t, d, self.root / 'out', TAG, BUILD_ID, self.lock)
+        user = self.root / 'user'; user.mkdir()
+        subprocess.run(['tar', '--zstd', '-xf', str(self.root / 'out' / r.bundle_name(TAG, self.t)), '-C', str(user)], check=True)
+        self.assertEqual((user / r.LOCK).read_text(), LOCK_TEXT)
+        subprocess.run(['sha256sum', '--strict', '-c', 'SHA256SUMS'], cwd=user, check=True, stdout=subprocess.DEVNULL)
+        self.assertIn('  kas.lock.yml\n', (user / 'SHA256SUMS').read_text())
+
+    def test_bundle_checks_the_kas_lock(self):
+        d = deploy(self.root / 'deploy', self.t)
+        sha = 'c' * 40
+        for text in ['', 'header: {version: 14}\n', 'overrides:\n  repos: {}\n', 'overrides: [1]\n', '- a\n',
+                     'overrides:\n  repos:\n    oe:\n      branch: scarthgap\n',
+                     f'overrides:\n  repos:\n    oe:\n      commit: {sha[:39]}\n',
+                     f'overrides:\n  repos:\n    oe:\n      commit: {sha}\n      branch: scarthgap\n',
+                     'overrides: [unclosed\n']:
+            self.lock.write_text(text)
+            with self.subTest(text=text), self.assertRaisesRegex(r.Error, 'nonempty|kas lock'):
+                r.bundle(self.t, d, self.root / 'out', TAG, BUILD_ID, self.lock)
+            self.assertFalse((self.root / 'out').exists())
+
     def test_missing_empty_and_outside_artifact(self):
         d = deploy(self.root/'deploy',self.t)
         f = d/self.t['artifacts'][0]; f.unlink()
-        with self.assertRaises(FileNotFoundError): r.bundle(self.t,d,self.root/'out',TAG,BUILD_ID)
+        with self.assertRaises(FileNotFoundError): r.bundle(self.t,d,self.root/'out',TAG,BUILD_ID,self.lock)
         f.touch()
-        with self.assertRaisesRegex(r.Error,'nonempty'): r.bundle(self.t,d,self.root/'out',TAG,BUILD_ID)
+        with self.assertRaisesRegex(r.Error,'nonempty'): r.bundle(self.t,d,self.root/'out',TAG,BUILD_ID,self.lock)
         f.unlink(); outside=self.root/'outside'; outside.write_bytes(b'outside'); f.symlink_to(outside)
-        with self.assertRaisesRegex(r.Error,'escapes'): r.bundle(self.t,d,self.root/'out',TAG,BUILD_ID)
+        with self.assertRaisesRegex(r.Error,'escapes'): r.bundle(self.t,d,self.root/'out',TAG,BUILD_ID,self.lock)
 
     def test_missing_extra_and_tampered_bundles(self):
         d = deploy(self.root/'deploy', self.t); downloaded=self.root/'downloaded'; downloaded.mkdir()
         m={'include':[{'id':self.t['id']}]}; folder=downloaded/('release-1-'+self.t['id'])
         with self.assertRaisesRegex(r.Error,'missing/unexpected target'): r.assemble(REGISTRY,m,downloaded,self.root/'out',TAG,BUILD_ID)
-        r.bundle(self.t,d,folder,TAG,BUILD_ID)
+        r.bundle(self.t,d,folder,TAG,BUILD_ID,self.lock)
         extra=downloaded/'release-2-unexpected'; extra.mkdir()
         with self.assertRaisesRegex(r.Error,'missing/unexpected target'): r.assemble(REGISTRY,m,downloaded,self.root/'out',TAG,BUILD_ID)
         extra.rmdir()
@@ -308,24 +345,25 @@ class ReleaseTests(unittest.TestCase):
 
     def test_internal_manifest_mismatch(self):
         d = deploy(self.root/'deploy', self.t)
-        folder=self.root/'out'; r.bundle(self.t,d,folder,TAG,BUILD_ID)
+        folder=self.root/'out'; r.bundle(self.t,d,folder,TAG,BUILD_ID,self.lock)
         asset=folder/r.bundle_name(TAG,self.t)
         self.repack(asset, lambda stage: (stage / self.t['artifacts'][0]).write_bytes(b'changed'))
         with self.assertRaisesRegex(r.Error,'inner checksums'):
             r.verify_bundle(asset,self.t)
 
     def test_member_missing_with_consistent_manifest(self):
-        d = deploy(self.root / 'deploy', self.t)
-        folder = self.root / 'out'; r.bundle(self.t, d, folder, TAG, BUILD_ID)
-        asset = folder / r.bundle_name(TAG, self.t)
-        def drop(stage):
-            gone = self.t['artifacts'][0]
-            (stage / gone).unlink()
-            sums = (stage / 'SHA256SUMS').read_text().splitlines(keepends=True)
-            (stage / 'SHA256SUMS').write_text(''.join(line for line in sums if not line.endswith('  ' + gone + '\n')))
-        self.repack(asset, drop)
-        with self.assertRaisesRegex(r.Error, 'contract mismatch'):
-            r.verify_bundle(asset, self.t)
+        for gone in (self.t['artifacts'][0], r.LOCK):
+            d = deploy(self.root / gone / 'deploy', self.t)
+            folder = self.root / gone / 'out'; r.bundle(self.t, d, folder, TAG, BUILD_ID, self.lock)
+            asset = folder / r.bundle_name(TAG, self.t)
+            def drop(stage, gone=gone):
+                (stage / gone).unlink()
+                sums = (stage / 'SHA256SUMS').read_text().splitlines(keepends=True)
+                (stage / 'SHA256SUMS').write_text(''.join(line for line in sums if not line.endswith('  ' + gone + '\n')))
+            shutil.rmtree(self.root / 'stage', ignore_errors=True)
+            self.repack(asset, drop)
+            with self.subTest(gone=gone), self.assertRaisesRegex(r.Error, 'contract mismatch'):
+                r.verify_bundle(asset, self.t)
 
     def test_remote_tag_must_be_annotated(self):
         ref='refs/tags/'+TAG
@@ -481,6 +519,14 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(s.get('if'), "${{ inputs.release_id == '' }}", s.get('name'))
         checkout = next(s for s in self.steps('build') if s.get('uses', '').startswith('actions/checkout'))
         self.assertEqual(checkout['with']['ref'], '${{ inputs.release_commit }}')
+
+    def test_bundle_records_the_layers_of_the_build(self):
+        build = next(s for s in self.steps('build') if s.get('name') == 'Build SGL')
+        package = next(s for s in self.steps('build') if s.get('name') == 'Package release target')
+        config = next(line.split(' ', 2)[2] for line in build['run'].splitlines() if line.strip().startswith('kas build '))
+        self.assertIn(f'kas dump --lock {config} > "$RUNNER_TEMP/kas.lock.yml"', package['run'])
+        self.assertIn('--kas-lock "$RUNNER_TEMP/kas.lock.yml"', package['run'])
+        self.assertEqual(package['env']['KAS_CONFIG'], build['env']['KAS_CONFIG'])
 
     def test_artifact_names_match_assemble(self):
         upload = next(s for s in self.steps('build') if s.get('name') == 'Upload release bundle')

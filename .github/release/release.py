@@ -19,6 +19,7 @@ VERSION = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 BUILD = './.github/workflows/build-sgl.yml'
 LIMIT = 2 * 1024**3
+LOCK = 'kas.lock.yml'
 LOGIN = r'[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}'
 SSH_KEY = re.compile(r'(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com'
                      r'|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}\Z')
@@ -102,7 +103,7 @@ def catalog(path=CATALOG):
         require(t['sbom'].endswith(SUFFIX[t['sbom_format']]), 'SBOM extension and format mismatch')
         files = t.get('artifacts')
         require(isinstance(files, list) and files and all(plain(f) for f in files), 'invalid artifact list')
-        require(len(set(files + [t['sbom']])) == len(files) + 1 and 'SHA256SUMS' not in files + [t['sbom']], 'duplicate/reserved artifact')
+        require(len(set(files + [t['sbom']])) == len(files) + 1 and not {'SHA256SUMS', LOCK} & set(files + [t['sbom']]), 'duplicate/reserved artifact')
         require('pending_pr' not in t or type(t['pending_pr']) is int and t['pending_pr'] > 0, 'invalid pending PR')
         result[t['id']] = t
         configs.add(t['kas_config'])
@@ -271,11 +272,28 @@ def validate_sbom(path, target, oe_lib=None):
     VALIDATORS[fmt](regular(path), target['sbom'].removesuffix(SUFFIX[fmt]), oe_lib)
 
 
+def kas_lock(path):
+    """kas dump --lock after the build: the commit of every layer repository.
+
+    Only the form is checked. The list is complete because kas writes it in
+    the same job, from the configuration it built.
+    """
+    import yaml
+    try:
+        data = yaml.safe_load(regular(path).read_text())
+    except yaml.YAMLError as e:
+        raise Error(f'unreadable kas lock file: {e}')
+    overrides = data.get('overrides') if isinstance(data, dict) else None
+    repos = overrides.get('repos') if isinstance(overrides, dict) else None
+    require(isinstance(repos, dict) and repos and all(isinstance(v, dict) and list(v) == ['commit'] and isinstance(v['commit'], str) and SHA.fullmatch(v['commit']) for v in repos.values()),
+            'not a kas lock file with one commit per repository')
+
+
 def bundle_name(tag, target):
     return f'sgl-{version(tag)}-{target["id"]}.tar.zst'
 
 
-def bundle(target, deploy, out, tag, build_id, oe_lib=None):
+def bundle(target, deploy, out, tag, build_id, lock, oe_lib=None):
     deploy = Path(deploy).resolve(strict=True)
     out = Path(out)
     require(deploy.is_dir() and not out.exists(), 'invalid deploy or existing output')
@@ -288,7 +306,10 @@ def bundle(target, deploy, out, tag, build_id, oe_lib=None):
         stage.mkdir()
         for name, source in sources.items():
             shutil.copyfile(source, stage / name)
+        shutil.copyfile(lock, stage / LOCK)
+        kas_lock(stage / LOCK)
         validate_sbom(stage / target['sbom'], target, oe_lib)
+        files.append(LOCK)
         (stage / 'SHA256SUMS').write_text(''.join(f'{digest(stage / f)}  {f}\n' for f in sorted(files)))
         result = tmp / 'result'
         result.mkdir()
@@ -304,7 +325,7 @@ def bundle(target, deploy, out, tag, build_id, oe_lib=None):
 
 def verify_bundle(asset, target):
     """Check every packaged byte against the inner manifest without extracting."""
-    expected = set(target['artifacts'] + [target['sbom']])
+    expected = set(target['artifacts'] + [target['sbom'], LOCK])
     tar_list(asset)
     actual, sums, seen = {}, None, set()
     with subprocess.Popen(['zstd', '-dcq', '--', str(asset)], stdout=subprocess.PIPE) as proc:
@@ -530,6 +551,7 @@ def main():
         if cmd == 'bundle':
             q.add_argument('target'); q.add_argument('deploy', type=Path)
             q.add_argument('--oe-lib', type=Path, help='OE-Core meta/lib of the build, for SPDX 3')
+            q.add_argument('--kas-lock', type=Path, required=True, help='kas dump --lock of the build')
         else:
             q.add_argument('root', type=Path); q.add_argument('downloaded', type=Path)
         q.add_argument('out', type=Path); q.add_argument('tag'); q.add_argument('commit'); q.add_argument('run_id'); q.add_argument('attempt')
@@ -553,7 +575,7 @@ def main():
                 version(a.tag)
                 build_id = identity(a.commit, a.run_id, a.attempt)
                 if a.command == 'bundle':
-                    bundle(registry[a.target], a.deploy, a.out, a.tag, build_id, a.oe_lib)
+                    bundle(registry[a.target], a.deploy, a.out, a.tag, build_id, a.kas_lock, a.oe_lib)
                 else:
                     assemble(registry, plan(a.root, registry), a.downloaded, a.out, a.tag, build_id)
     except (ValueError, KeyError, TypeError, OSError, RecursionError, tarfile.TarError, subprocess.SubprocessError) as e:
