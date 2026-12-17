@@ -189,9 +189,10 @@ class ReleaseTests(unittest.TestCase):
             r.plan(self.root, REGISTRY)
 
     def test_versions(self):
-        for v in ['v0.0.0','v1.23.456']:
+        for v in ['v0.0.0','v1.23.456','v1.2.3-alpha1','v1.2.3-beta2','v1.2.3-rc10']:
             self.assertEqual(r.version(v),v)
-        for v in ['v01.0.0','1.2.3','v1.2','v1.2.3-rc1','v1.2.3$(id)','v1.2.3\n','v1.2.3/extra']:
+        for v in ['v01.0.0','1.2.3','v1.2','v1.2.3$(id)','v1.2.3\n','v1.2.3/extra','v1.2.3-rc0','v1.2.3-rc01','v1.2.3-rc',
+                  'v1.2.3-RC1','v1.2.3-rc.1','v1.2.3-pre1','v1.2.3+build1','v1.2.3-rc1-rc2','v1.2.3-rc1\n']:
             with self.subTest(v=v), self.assertRaises(r.Error):
                 r.version(v)
 
@@ -419,6 +420,7 @@ class ReleaseTests(unittest.TestCase):
             ('another draft, listed after ours', [[other]], [[draft,{**draft,'id':124,'html_url':url+'0'}]], 'not the draft this run created'),
             ('another url', [[other]], [[{**draft,'html_url':url+'0'}]], 'not the draft this run created'),
             ('not a draft', [[other]], [[{**draft,'draft':False}]], 'not the draft this run created'),
+            ('pre-release flag', [[other]], [[{**draft,'prerelease':True}]], 'not the draft this run created'),
             ('success', [[other]], [[draft,other]], None),
         ]
         for name, before, after, error in cases:

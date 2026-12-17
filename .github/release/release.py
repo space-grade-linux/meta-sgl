@@ -15,7 +15,7 @@ from pathlib import Path
 
 CATALOG = Path(__file__).with_name('targets.json')
 PLAIN = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.+-]*\Z')
-VERSION = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z')
+VERSION = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)[1-9][0-9]*)?\Z')
 SHA = re.compile(r'[0-9a-f]{40}\Z')
 BUILD = './.github/workflows/build-sgl.yml'
 LIMIT = 2 * 1024**3
@@ -73,8 +73,13 @@ def plain(value):
 
 
 def version(value):
-    require(isinstance(value, str) and VERSION.fullmatch(value), 'expected vMAJOR.MINOR.PATCH')
+    require(isinstance(value, str) and VERSION.fullmatch(value), 'expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-(alpha|beta|rc)N')
     return value
+
+
+def prerelease(tag):
+    """alpha, beta and rc tags are GitHub pre-releases; vMAJOR.MINOR.PATCH is stable."""
+    return '-' in version(tag)
 
 
 def identity(commit, run_id, attempt):
@@ -497,12 +502,12 @@ def publish(repo, tag, commit, tag_object, dist):
     require(not releases(repo, tag), 'a release or draft already exists for this tag')
     # No --clobber, no overwrite of a previous draft/release. On failure it
     # remains explicitly UNVERIFIED, requiring maintainer recovery.
-    url = run('gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--draft', '--title', f'UNVERIFIED: {tag} (do not publish)', '--notes', f'Built commit: {commit}\nVerify assets before publishing.', *map(str, files), stdout=subprocess.PIPE, text=True).stdout.strip()
+    url = run('gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--draft', *(['--prerelease'] if prerelease(tag) else []), '--title', f'UNVERIFIED: {tag} (do not publish)', '--notes', f'Built commit: {commit}\nVerify assets before publishing.', *map(str, files), stdout=subprocess.PIPE, text=True).stdout.strip()
     # The draft gh created and uploaded to, by the html_url it printed: the
     # only release for the tag. Another one, made meanwhile, stops here.
     found = releases(repo, tag)
-    require(len(found) == 1 and found[0]['html_url'] == url and found[0]['draft'] is True,
-            'not the draft this run created')
+    require(len(found) == 1 and found[0]['html_url'] == url and found[0]['draft'] is True and
+            found[0]['prerelease'] is prerelease(tag), 'not the draft this run created')
     release_id = found[0]['id']
     endpoint = f'repos/{repo}/releases/{release_id}/assets?per_page=100'
     pages = json.loads(run('gh', 'api', '--paginate', '--slurp', endpoint, capture_output=True, text=True).stdout)

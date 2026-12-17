@@ -77,9 +77,37 @@ five boards, the kernel, firmware and boot loader have no hash in the image
 SBOM. Closing these gaps belongs in OE-Core or the BSP layers, not in this
 workflow.
 
+## Version names (proposal)
+
+| Tag | Example | Kind | GitHub draft |
+| --- | --- | --- | --- |
+| `vMAJOR.MINOR.PATCH` | `v0.1.0` | release | draft |
+| `vMAJOR.MINOR.PATCH-alphaN`, `-betaN`, `-rcN` | `v0.1.0-rc1` | pre-release | draft marked pre-release |
+
+N starts at 1. Numbers have no leading zeros. Anything else, such as `-rc.1`,
+`-RC1`, `-rc0` or build metadata (`+...`), is refused before a build starts.
+The suffix is part of every asset name (`sgl-v0.1.0-rc1-<target>.tar.zst`),
+so a pre-release and its release never share an asset name. Publication
+checks that the draft carries the expected pre-release flag. The maintainers
+still decide when a draft is published and which release is the latest.
+
+The names follow PX4 (`v1.18.0-alpha1`, `-beta1`, `-rc1`) and Zephyr
+(`v4.5.0-rc1`). They are Semantic Versioning 2.0.0 pre-releases, ordered
+alpha < beta < rc < release. SemVer compares `rc10` and `rc2` as text, so
+`rc10` sorts first. Past nine candidates of one version, the dotted form
+`-rc.10` (Kubernetes) sorts numerically; that is a one-line change to
+`VERSION`. What each stage requires (PX4's alpha, beta and rc exit criteria,
+Zephyr's release criteria) is release policy for the maintainers and the TSC.
+This workflow only names and marks the release.
+
+- Semantic Versioning 2.0.0, items 9 and 11: https://semver.org/spec/v2.0.0.html
+- PX4 release process:
+  https://github.com/PX4/PX4-Autopilot/blob/main/docs/en/releases/release_process.md
+- Zephyr release process: https://docs.zephyrproject.org/latest/project/release_process.html
+
 ## Release lifecycle
 
-- `vMAJOR.MINOR.PATCH` (no leading zeros, no prereleases in this prototype)
+- `vMAJOR.MINOR.PATCH` or one of its pre-releases (see Version names)
   triggers the workflow. The tag must resolve to a commit on the history of
   upstream main. The exact commit is carried through the matrix and publication.
 - Each existing build job runs with shared APT/download/sstate cache steps
