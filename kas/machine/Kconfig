@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: MIT
+
+menu "Machines (ARCH)"
+
+comment "Target Architecture and Machine Selection"
+
+choice SGL_ARCH
+	prompt "Select machine architecture"
+	default ARM64
+	help
+	  Select the processor architecture of the target system.
+
+	  The selected architecture determines which target machines
+	  and board support configurations are available.
+
+	config X86_64
+		bool "x86-64"
+		help
+		  Support for 64-bit x86 processors.
+
+	config ARM64
+		bool "ARM64 (AArch64)"
+		help
+		  Support for 64-bit ARM processors implementing the
+		  AArch64 execution state.
+
+	config RISCV64
+		bool "RISC-V 64-bit"
+		help
+		  Support for processors implementing the 64-bit
+		  RISC-V instruction set architecture.
+
+endchoice
+
+choice SGL_X86_64_MACHINE
+	prompt "Supported x86-64 machines"
+	depends on X86_64
+	default QEMUX86_64
+	help
+	  Select the x86-64 target machine for which Space Grade
+	  Linux will be built.
+
+	config QEMUX86_64
+		bool "QEMU x86-64"
+		help
+		  Build for the generic OpenEmbedded x86-64 virtual
+		  machine running under QEMU.
+
+		  This target is useful for development, integration
+		  testing and software validation without dedicated
+		  target hardware.
+
+endchoice
+
+choice SGL_ARM64_MACHINE
+	prompt "Supported ARM64 machines"
+	depends on ARM64
+	default QEMUARM64
+	help
+	  Select the AArch64 target machine for which Space Grade
+	  Linux will be built.
+
+	config QEMUARM64
+		bool "QEMU ARM64"
+		help
+		  Build for the generic OpenEmbedded AArch64 virtual
+		  machine running under QEMU.
+
+	config RASPBERRYPI0_2W_64
+		bool "Raspberry Pi Zero 2 W"
+		help
+		  Build for the Raspberry Pi Zero 2 W using its
+		  64-bit ARM processor configuration.
+
+	config RASPBERRYPI4_64
+		bool "Raspberry Pi 4"
+		help
+		  Build for the Raspberry Pi 4 using its 64-bit
+		  ARM processor configuration.
+
+	config RASPBERRYPI5
+		bool "Raspberry Pi 5"
+		help
+		  Build for the Raspberry Pi 5 using its Broadcom
+		  BCM2712 processor and associated board support.
+
+	config JETSON_AGX_XAVIER_DEVKIT
+		bool "NVIDIA Jetson AGX Xavier Developer Kit"
+		help
+		  Build for the NVIDIA Jetson AGX Xavier Developer
+		  Kit using the corresponding Tegra board support.
+
+	config JETSON_ORIN_NANO_DEVKIT
+		bool "NVIDIA Jetson Orin Nano Developer Kit"
+		help
+		  Build for the NVIDIA Jetson Orin Nano Developer
+		  Kit using the corresponding Tegra board support.
+
+endchoice
+
+choice SGL_RISCV64_MACHINE
+	prompt "Supported RISC-V 64-bit machines"
+	depends on RISCV64
+	default QEMURISCV64
+	help
+	  Select the 64-bit RISC-V target machine for which
+	  Space Grade Linux will be built.
+
+	config QEMURISCV64
+		bool "QEMU RISC-V 64-bit"
+		help
+		  Build for the generic OpenEmbedded 64-bit RISC-V
+		  virtual machine running under QEMU.
+
+	config BEAGLEV_FIRE
+		bool "BeagleV-Fire"
+		help
+		  Build for the BeagleV-Fire development board based
+		  on the Microchip PolarFire SoC FPGA.
+
+	config POLARFIRE_SOC_ICICLE_KIT_ES
+		bool "Microchip PolarFire SoC Icicle Kit"
+		help
+		  Build for the Microchip PolarFire SoC Icicle Kit
+		  using the engineering sample machine configuration.
+
+	config PIC64HPSC
+		bool "Microchip PIC64-HPSC"
+		help
+		  Build for the Microchip PIC64 High-Performance
+		  Spaceflight Computing platform.
+
+		  Running the resulting image under the vendor's
+		  QEMU model may require additional software obtained
+		  from Microchip.
+
+endchoice
+
+endmenu
+
+# Configuration includes
+
+config KAS_INCLUDE_X86_64_ARCH
+	string
+	default "kas/machine/qemux86-64.yml" if QEMUX86_64
+
+config KAS_INCLUDE_ARM64_ARCH
+	string
+	default "kas/machine/qemuarm64.yml" if QEMUARM64
+	default "kas/machine/raspberrypi0-2w-64.yml" if RASPBERRYPI0_2W_64
+	default "kas/machine/raspberrypi4-64.yml" if RASPBERRYPI4_64
+	default "kas/machine/raspberrypi5.yml" if RASPBERRYPI5
+	default "kas/machine/jetson-agx-xavier-devkit.yml" if JETSON_AGX_XAVIER_DEVKIT
+	default "kas/machine/jetson-orin-nano-devkit.yml" if JETSON_ORIN_NANO_DEVKIT
+
+config KAS_INCLUDE_RISCV64_ARCH
+	string
+	default "kas/machine/qemuriscv64.yml" if QEMURISCV64
+	default "kas/machine/beaglev-fire.yml" if BEAGLEV_FIRE
+	default "kas/machine/polarfire-soc-icicle-kit-es.yml" if POLARFIRE_SOC_ICICLE_KIT_ES
+	default "kas/machine/pic64hpsc.yml" if PIC64HPSC
