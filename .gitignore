@@ -1,7 +1,18 @@
+# Python
 venv/
+
+# Docs
 docs/node_modules/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
 docs/dist
 docs/cache
 docs/*.local/
+
+# Kas menu
+.config.yaml
+.config.yaml.*
+
+# Kas shell history 
+.kas_shell_history
+.kas_shell_history-*.tmp

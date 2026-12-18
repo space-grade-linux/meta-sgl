@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: MIT
+
+menu "Images and Targets"
+
+choice SGL_IMAGE
+	prompt "Select Space Grade Linux image"
+	default SGL_IMAGE_BASE
+	help
+	  Select the software profile to include in the target
+	  Space Grade Linux image.
+
+	  The available profiles depend on the selected target
+	  machine and Yocto Project release.
+
+	config SGL_IMAGE_BASE
+		bool "Space Grade Linux"
+		help
+		  Build the base Space Grade Linux image without
+		  additional robotics software.
+
+		  This provides a minimal Linux environment suitable
+		  for platform development and system integration.
+
+	config SGL_IMAGE_SPACEROS_CORE
+		bool "Space ROS Core"
+		depends on SGL_SCARTHGAP
+		depends on BEAGLEV_FIRE || QEMUARM64 || QEMURISCV64 || QEMUX86_64
+		help
+		  Include the Space ROS Jazzy core package group
+		  in the Space Grade Linux image.
+
+		  This provides the core Space ROS software without
+		  installing the complete Space ROS package group.
+
+	config SGL_IMAGE_SPACEROS_WORLD
+		bool "Space ROS World"
+		depends on SGL_SCARTHGAP
+		depends on BEAGLEV_FIRE || QEMUARM64 || QEMURISCV64 || QEMUX86_64
+		help
+		  Include the Space ROS Jazzy world package group
+		  in the Space Grade Linux image.
+
+		  This provides a more comprehensive Space ROS
+		  software environment than the core package group.
+
+endchoice
+
+choice SGL_SPACEROS_RELEASE
+	prompt "Select Space ROS Jazzy release"
+	depends on SGL_IMAGE_SPACEROS_CORE || SGL_IMAGE_SPACEROS_WORLD
+	default SGL_SPACEROS_JAZZY_2026_04
+	help
+	  Select the Space ROS Jazzy software release to include
+	  in the target image.
+
+	  Available releases depend on the selected target machine
+	  and Space ROS image profile.
+
+	config SGL_SPACEROS_JAZZY_2025_10
+		bool "Jazzy 2025.10"
+		depends on SGL_IMAGE_SPACEROS_WORLD
+		depends on BEAGLEV_FIRE || QEMUARM64 || QEMURISCV64
+		help
+		  Build using the October 2025 Space ROS Jazzy
+		  release configuration.
+
+	config SGL_SPACEROS_JAZZY_2026_04
+		bool "Jazzy 2026.04"
+		help
+		  Build using the April 2026 Space ROS Jazzy
+		  release configuration.
+
+	config SGL_SPACEROS_JAZZY_2026_07
+		bool "Jazzy 2026.07"
+		depends on SGL_IMAGE_SPACEROS_CORE || BEAGLEV_FIRE
+		help
+		  Build using the July 2026 Space ROS Jazzy
+		  release configuration.
+
+endchoice
+
+endmenu
+
+# Configuration includes
+
+config KAS_INCLUDE_COMMON
+	string
+	default "kas/common.yml"
+
+config KAS_INCLUDE_SGL
+	string
+	default "kas/sgl/sgl.yml"
+
+config KAS_INCLUDE_CLANG
+	string
+	default "kas/sgl/clang.yml"
+
+config KAS_INCLUDE_SPACEROS_RELEASE
+	string
+	default "kas/spaceros/jazzy-2025.10.yml" if SGL_SPACEROS_JAZZY_2025_10
+	default "kas/spaceros/jazzy-2026.04.yml" if SGL_SPACEROS_JAZZY_2026_04
+	default "kas/spaceros/jazzy-2026.07.yml" if SGL_SPACEROS_JAZZY_2026_07
+
+
+menu "Build Time Options"
+
+config HAS_DISKMON
+	bool "Enable disk space monitoring"
+	default y
+	help
+	  Enable BitBake disk space and inode monitoring for the build
+	  directory, download directory, shared state cache and /tmp.
+
+	  BitBake will stop scheduling tasks or halt the build when
+	  available disk space or inodes fall below configured thresholds.
+
+	  This is useful when building on systems with limited storage.
+
+	  If unsure, say Y.
+
+config HAS_LIMIT_PRESSURE
+	bool "Enable build resource pressure limits"
+	default n
+	help
+	  Enable BitBake resource pressure monitoring using the Linux
+	  kernel's Pressure Stall Information (PSI) interface.
+
+	  BitBake will limit the scheduling of new tasks when CPU,
+	  I/O or memory pressure exceeds the configured thresholds.
+
+	  This can improve system responsiveness and reduce resource
+	  contention during builds on shared or resource-constrained
+	  build hosts.
+
+	  If unsure, say N.
+
+endmenu
+
+# TODO:  Once there is a standard for how PID 1 works.
+# menu "Run Time Options"
+#
+# config HAS_SYSTEMD_INIT
+# 	bool "Enable systemd initialization"
+# 	default y
+# 	help
+# 	  Enable systemd as the target system's init manager and
+# 	  service management framework.
+#
+# 	  This includes the systemd and PAM distribution features,
+# 	  prevents the automatic backfilling of the sysvinit feature
+# 	  and selects systemd as the runtime init manager.
+#
+# 	  Disabling this option omits the additional systemd
+# 	  configuration fragment. The distribution's default init
+# 	  manager configuration will still apply.
+#
+# 	  If unsure, say Y.
+#
+# endmenu
+
+# Onece the above is defined then this can be not just the default
+config KAS_INCLUDE_SYSTEMD_INIT
+	string
+	default "kas/systemd.yml"  # if HAS_SYSTEMD_INIT
+
+# Configuration includes
+
+config KAS_INCLUDE_DISKMON
+	string
+	default "kas/diskmon.yml" if HAS_DISKMON
+
+config KAS_INCLUDE_LIMIT_PRESSURE
+	string
+	default "kas/limit-pressure.yml" if HAS_LIMIT_PRESSURE
+

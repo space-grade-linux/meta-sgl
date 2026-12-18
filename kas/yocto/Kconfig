@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: MIT
+
+menu "Yocto Project Release"
+
+choice SGL_RELEASE_TYPE
+	prompt "Select Yocto Project release type"
+	default HAS_LTS
+	help
+	  Select the type of Yocto Project release used to build
+	  Space Grade Linux.
+
+	  Long Term Support releases provide a stable foundation
+	  for system development and maintenance.
+
+	  The upstream development branches provide access to
+	  newer software and OpenEmbedded infrastructure.
+
+	config HAS_LTS
+		bool "Long Term Support (LTS)"
+		help
+		  Build Space Grade Linux using a Yocto Project Long
+		  Term Support (LTS) release.
+
+		  LTS releases provide extended maintenance, security
+		  fixes and a stable foundation for system development.
+
+		  This is the recommended option for most users.
+
+	config HAS_MASTER
+		bool "Bleeding Edge (Master)"
+		help
+		  Build Space Grade Linux using the upstream master
+		  branches.
+
+		  Development branches provide access to newer software,
+		  toolchains and OpenEmbedded features but may introduce
+		  build failures, incompatible changes and regressions.
+
+		  This option is intended for developers working on
+		  upstream integration and future Space Grade Linux
+		  releases.
+
+endchoice
+
+choice SGL_LTS
+	prompt "Select LTS release"
+	depends on HAS_LTS
+	default SGL_SCARTHGAP
+	help
+	  Select the Yocto Project Long Term Support release used
+	  as the foundation for Space Grade Linux.
+
+	config SGL_SCARTHGAP
+		bool "Scarthgap (5.0 LTS)"
+		help
+		  Build using the Yocto Project 5.0 Scarthgap release.
+
+		  Scarthgap is the current baseline for the existing
+		  Space Grade Linux build configurations.
+
+	config SGL_WRYNOSE
+		bool "Wrynose (6.0 LTS)"
+		help
+		  Build using the Yocto Project 6.0 Wrynose release.
+
+		  This provides a newer Long Term Support foundation
+		  with updated software, toolchains and OpenEmbedded
+		  infrastructure.
+
+endchoice
+
+endmenu
+
+# Configuration includes
+
+config KAS_INCLUDE_YOCTO
+	string
+	default "kas/yocto/master.yml" if HAS_MASTER
+	default "kas/yocto/scarthgap.yml" if SGL_SCARTHGAP
+	default "kas/yocto/wrynose.yml" if SGL_WRYNOSE
+
