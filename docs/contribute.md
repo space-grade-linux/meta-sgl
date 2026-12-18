@@ -61,6 +61,42 @@ Available inputs for `build-sgl.yml`:
 
 Set `runner_arch: x64` for native x86-64 builds. Set `build_profile: spaceros` for SpaceROS targets to isolate their sstate cache from base SGL builds.
 
+`build-sgl.yml` also takes `release_id`, `release_version` and `release_commit`. Only the release workflow (`.github/workflows/release.yml`) sets them; leave them out of a caller.
+
+3. Add a release contract for the configuration to `.github/release/targets.json`. The release workflow builds every configuration that has a caller, and the "Release tooling tests" check fails for a caller with no contract (`no release contract for '<kas config>'`). For example, the row of the QEMU ARM64 + SpaceROS target:
+
+```json
+{
+  "id": "qemuarm64-spaceros",
+  "kas_config": "sgl-scarthgap-spaceros-jazzy-2026.07-core-qemuarm64.yml",
+  "machine": "qemuarm64",
+  "profile": "spaceros",
+  "yocto": "scarthgap",
+  "sbom_format": "spdx-2.2",
+  "sbom": "core-image-minimal-qemuarm64.rootfs.spdx.tar.zst",
+  "artifacts": [
+    "Image",
+    "core-image-minimal-qemuarm64.rootfs.ext4",
+    "core-image-minimal-qemuarm64.rootfs.tar.bz2",
+    "core-image-minimal-qemuarm64.rootfs.manifest",
+    "core-image-minimal-qemuarm64.rootfs.qemuboot.conf"
+  ]
+}
+```
+
+- `kas_config`, `machine` and `profile` must match the caller's `kas_config`, `hardware_arch` and `build_profile` (`sgl` when the caller does not set it).
+- `id` and `kas_config` must be unique in the file. The `id` names the target's release asset, for example `sgl-v1.2.3-qemuarm64-spaceros.tar.zst`.
+- `yocto` is the Yocto release of the configuration. `sbom_format` is `spdx-2.2` for Scarthgap and `spdx-3.0` for Wrynose.
+- `sbom` and `artifacts` are the files a release ships, under the names that stay the same from build to build (no timestamp), as they appear in `deploy/images/<machine>` after a build of the configuration.
+
+To run the same check locally (it needs PyYAML):
+
+```bash
+python3 .github/release/release.py plan .
+```
+
+`.github/release/README.md` describes the contract and the release workflow.
+
 ### Debugging a failing workflow
 
 Check the runner details in the "Set up job" step — it shows the instance type, CPU count, disk space, and whether the instance is on-demand or spot.
