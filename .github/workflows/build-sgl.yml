@@ -23,6 +23,15 @@ on:
         description: 'Build profile for cache isolation (e.g. sgl, spaceros)'
         type: string
         default: 'sgl'
+      release_id:
+        type: string
+        default: ''
+      release_version:
+        type: string
+        default: ''
+      release_commit:
+        type: string
+        default: ''
 
 env:
   META_SGL_DIR: kas-build/layers/meta-sgl
@@ -42,8 +51,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           path: kas-build/layers/meta-sgl
+          ref: ${{ inputs.release_commit }}
+          persist-credentials: ${{ inputs.release_id == '' }}
 
       - name: Set up cache for Yocto downloads
+        if: ${{ inputs.release_id == '' }}
         uses: runs-on/cache@v4
         with:
           path: ${{ env.KAS_WORK_DIR }}/build/downloads
@@ -53,6 +65,7 @@ jobs:
             ${{ runner.os }}-yocto-downloads-${{ env.HARDWARE_ARCH }}-
 
       - name: Set up cache for sstate
+        if: ${{ inputs.release_id == '' }}
         uses: runs-on/cache@v4
         with:
           path: ${{ env.KAS_WORK_DIR }}/build/sstate-cache
@@ -62,23 +75,28 @@ jobs:
             ${{ runner.os }}-yocto-sstate-${{ env.HARDWARE_ARCH }}-
 
       - name: Cache apt packages
+        if: ${{ inputs.release_id == '' }}
         uses: runs-on/cache@v4
         with:
           path: ${{ env.APT_CACHE_DIR }}
           key: ${{ runner.os }}-apt-${{ runner.arch }}-yocto-host-deps
       - name: Install host dependencies
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
         run: |
           sudo apt-get update
           # Copy cached debs into apt cache if available
-          if [ -d "$APT_CACHE_DIR" ] && [ "$(ls -A "$APT_CACHE_DIR")" ]; then
+          if [ -z "$RELEASE_ID" ] && [ -d "$APT_CACHE_DIR" ] && [ "$(ls -A "$APT_CACHE_DIR")" ]; then
             sudo cp "$APT_CACHE_DIR"/*.deb /var/cache/apt/archives/ 2>/dev/null || true
           fi
           sudo apt-get install -y gawk wget git-core diffstat unzip texinfo \
             build-essential chrpath socat libsdl1.2-dev xterm \
             python3-pexpect python3-pip
           # Save debs for next run
-          mkdir -p "$APT_CACHE_DIR"
-          cp /var/cache/apt/archives/*.deb "$APT_CACHE_DIR"/ 2>/dev/null || true
+          if [ -z "$RELEASE_ID" ]; then
+            mkdir -p "$APT_CACHE_DIR"
+            cp /var/cache/apt/archives/*.deb "$APT_CACHE_DIR"/ 2>/dev/null || true
+          fi
 
       - name: Re-enable user namespaces and disable AppArmor restriction
         run: |
@@ -98,16 +116,24 @@ jobs:
           pip install kas
 
       - name: Build SGL
+        env:
+          KAS_CONFIG: ${{ inputs.kas_config }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        shell: bash
         run: |
+          if [ -n "$RELEASE_ID" ]; then
+            test "$(git -C "$META_SGL_DIR" rev-parse HEAD)" = "$RELEASE_COMMIT"
+          fi
           # Determine available cores for parallel build
           CORES=$(nproc)
           export BB_NUMBER_THREADS=$CORES
           export PARALLEL_MAKE="-j$CORES"
           mkdir -p "$KAS_WORK_DIR"
-          kas build $KAS_WORK_DIR/layers/meta-sgl/kas/${{ inputs.kas_config }}:$KAS_WORK_DIR/layers/meta-sgl/kas/ci/local-checkout.yml
+          kas build "$KAS_WORK_DIR/layers/meta-sgl/kas/$KAS_CONFIG:$KAS_WORK_DIR/layers/meta-sgl/kas/ci/local-checkout.yml"
 
       - name: Collect build artifacts
-        if: always()
+        if: ${{ always() && inputs.release_id == '' }}
         run: |
           # Find deploy directory — TMPDIR may be tmp, tmp-glibc, etc.
           DEPLOY_DIR=$(find "$KAS_WORK_DIR/build" -path "*/deploy/images/$HARDWARE_ARCH" -type d 2>/dev/null | head -1)
@@ -133,10 +159,45 @@ jobs:
           ls -lh "$ARTIFACT_DIR"/ 2>/dev/null || echo "No artifacts found"
 
       - name: Upload build artifacts
-        if: always()
+        if: ${{ always() && inputs.release_id == '' }}
         uses: actions/upload-artifact@v7
         with:
           name: sgl-${{ inputs.hardware_arch }}-${{ inputs.build_profile }}
           path: ${{ env.KAS_WORK_DIR }}/artifacts/
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Install release tools
+        if: ${{ inputs.release_id != '' }}
+        run: sudo apt-get install -y zstd
+
+      - name: Package release target
+        if: ${{ inputs.release_id != '' }}
+        shell: bash
+        env:
+          KAS_CONFIG: ${{ inputs.kas_config }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
+        run: |
+          found=$(find "$KAS_WORK_DIR/build" -path "*/deploy/images/$HARDWARE_ARCH" -type d)
+          mapfile -t deploy <<< "$found"
+          test "${#deploy[@]}" = 1 && test -d "${deploy[0]}" || exit 1
+          # The commit of every layer repository the build used.
+          kas dump --lock "$KAS_WORK_DIR/layers/meta-sgl/kas/$KAS_CONFIG:$KAS_WORK_DIR/layers/meta-sgl/kas/ci/local-checkout.yml" > "$RUNNER_TEMP/kas.lock.yml"
+          # SPDX 3 is checked with the model of the OE-Core that made the build.
+          python3 "$META_SGL_DIR/.github/release/release.py" bundle \
+            --oe-lib "$KAS_WORK_DIR/layers/openembedded-core/meta/lib" \
+            --kas-lock "$RUNNER_TEMP/kas.lock.yml" \
+            "$RELEASE_ID" "${deploy[0]}" "$KAS_WORK_DIR/release-bundle" \
+            "$RELEASE_VERSION" "$RELEASE_COMMIT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
+      - name: Upload release bundle
+        if: ${{ inputs.release_id != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ github.run_attempt }}-${{ inputs.release_id }}
+          path: ${{ env.KAS_WORK_DIR }}/release-bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

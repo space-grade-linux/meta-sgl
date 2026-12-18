@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: MIT
+name: SGL release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Dry-run label (does not create a tag or release)'
+        default: v0.0.0
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  prepare:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.repository == 'space-grade-linux/meta-sgl' && !github.event.deleted) }}
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
+      tag_object: ${{ steps.plan.outputs.tag_object }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML==6.0.3
+      - name: Resolve release plan
+        id: plan
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python .github/release/release.py version "$TAG"
+          COMMIT=$(git rev-parse 'HEAD^{commit}')
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # Annotated, signed by a release signer, exact tag object pinned.
+            python .github/release/release.py check-tag "$GITHUB_REPOSITORY" "$TAG" "$COMMIT" >> "$GITHUB_OUTPUT"
+          fi
+          MATRIX=$(python .github/release/release.py plan .)
+          printf 'matrix=%s\nversion=%s\ncommit=%s\n' "$MATRIX" "$TAG" "$COMMIT" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/build-sgl.yml
+    with:
+      kas_config: ${{ matrix.kas_config }}
+      hardware_arch: ${{ matrix.hardware_arch }}
+      runner_arch: ${{ matrix.runner_arch }}
+      runner_size: ${{ matrix.runner_size }}
+      build_profile: ${{ matrix.build_profile }}
+      release_id: ${{ matrix.id }}
+      release_version: ${{ needs.prepare.outputs.version }}
+      release_commit: ${{ needs.prepare.outputs.commit }}
+
+  verify:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    outputs:
+      sums: ${{ steps.verify.outputs.sums }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install PyYAML==6.0.3
+          sudo apt-get update && sudo apt-get install -y zstd
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-${{ github.run_attempt }}-*
+          path: downloaded
+      - name: Verify all bundles
+        id: verify
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          python .github/release/release.py assemble . downloaded dist "$VERSION" "$COMMIT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          SUMS=$(base64 -w0 dist/SHA256SUMS)
+          printf 'sums=%s\n' "$SUMS" >> "$GITHUB_OUTPUT"
+          df -h .
+
+  attest:
+    # Provenance of the verified release assets: which workflow run, at which
+    # tag and commit, produced them. Not a record of the Yocto builds.
+    if: ${{ github.event_name == 'push' && github.repository == 'space-grade-linux/meta-sgl' && github.ref_type == 'tag' }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Write the verified release checksums
+        env:
+          SUMS: ${{ needs.verify.outputs.sums }}
+        run: |
+          base64 -d <<< "$SUMS" > "$RUNNER_TEMP/SHA256SUMS"
+          # Only "<sha256>  <asset>" lines, as release.py writes them.
+          test -s "$RUNNER_TEMP/SHA256SUMS"
+          if grep -Evqx '[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9_.+-]*' "$RUNNER_TEMP/SHA256SUMS"; then exit 1; fi
+      # A commit SHA, not a movable tag, next to the OIDC token.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/SHA256SUMS
+
+  publish:
+    if: ${{ github.event_name == 'push' && github.repository == 'space-grade-linux/meta-sgl' && github.ref_type == 'tag' }}
+    needs: [prepare, verify, attest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    environment: release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install PyYAML==6.0.3
+          sudo apt-get update && sudo apt-get install -y zstd
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-${{ github.run_attempt }}-*
+          path: downloaded
+      - name: Verify downloaded release bundles
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          SUMS: ${{ needs.verify.outputs.sums }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          python .github/release/release.py assemble . downloaded dist "$VERSION" "$COMMIT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          # Upload exactly the assets that were attested.
+          test "$(base64 -w0 dist/SHA256SUMS)" = "$SUMS"
+      - name: Create and verify draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          TAG_OBJECT: ${{ needs.prepare.outputs.tag_object }}
+        run: python .github/release/release.py publish "$GITHUB_REPOSITORY" "$VERSION" "$COMMIT" "$TAG_OBJECT" dist
