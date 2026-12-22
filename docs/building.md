@@ -14,6 +14,11 @@ source venv/bin/activate
 pip3 install kas
 ```
 
+> [!NOTE]
+> On Debian and Ubuntu, `python3 -m venv` needs the `python3-venv` package
+> (`sudo apt install python3-venv`). Without it, creating the environment fails
+> with `ensurepip is not available`.
+
 ## Clone the meta-sgl build branch
 After you have sourced the environment where kas is installed you may get the
 kas configuration by cloning meta-sgl:
@@ -84,6 +89,26 @@ configurations, e.g.:
 ```bash
 kas build meta-sgl/kas/sgl-scarthgap-spaceros-jazzy-2026.04-core-qemux86-64.yml
 ```
+
+> [!IMPORTANT]
+> Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor, and
+> BitBake stops with `User namespaces are not usable by BitBake, possibly due to
+> AppArmor.` One way to allow them for BitBake only is to install an AppArmor
+> profile for it:
+>
+> ```bash
+> sudo tee /etc/apparmor.d/bitbake <<'EOF'
+> abi <abi/4.0>,
+> include <tunables/global>
+> profile bitbake /**/bitbake/bin/bitbake flags=(unconfined) {
+>   userns,
+> }
+> EOF
+> sudo apparmor_parser -r /etc/apparmor.d/bitbake
+> ```
+>
+> See the [Ubuntu 24.04 release notes](https://discourse.ubuntu.com/t/ubuntu-24-04-lts-noble-numbat-release-notes/39890#unprivileged-user-namespace-restrictions)
+> for background.
 
 ## Running QEMU
 
